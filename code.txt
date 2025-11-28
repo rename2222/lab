@@ -1,0 +1,811 @@
+I'll help you create a minimal but complete attendance management system. Here's the step-by-step implementation:
+
+1. Database Schema (MySQL)
+
+sql
+CREATE DATABASE attendance_system;
+USE attendance_system;
+
+-- Students table
+CREATE TABLE students (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    student_id VARCHAR(20) UNIQUE NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    password VARCHAR(255) NOT NULL,
+    email VARCHAR(100)
+);
+
+-- Attendance table
+CREATE TABLE attendance (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    student_id VARCHAR(20),
+    subject VARCHAR(50),
+    attendance_date DATE,
+    status ENUM('Present', 'Absent'),
+    FOREIGN KEY (student_id) REFERENCES students(student_id)
+);
+
+-- Insert sample data
+INSERT INTO students (student_id, name, password, email) VALUES
+('S001', 'John Doe', 'password123', 'john@email.com'),
+('S002', 'Jane Smith', 'password123', 'jane@email.com');
+
+INSERT INTO attendance (student_id, subject, attendance_date, status) VALUES
+('S001', 'Mathematics', '2024-01-01', 'Present'),
+('S001', 'Physics', '2024-01-01', 'Absent'),
+('S002', 'Mathematics', '2024-01-01', 'Present');
+
+
+2. Spring Boot Backend
+
+pom.xml
+
+xml
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>mysql</groupId>
+            <artifactId>mysql-connector-java</artifactId>
+            <version>8.0.33</version>
+        </dependency>
+    </dependencies>
+</project>
+
+
+application.properties
+
+properties
+spring.datasource.url=jdbc:mysql://localhost:3306/attendance_system
+spring.datasource.username=root
+spring.datasource.password=your_password
+spring.jpa.hibernate.ddl-auto=update
+spring.jpa.show-sql=true
+
+
+Entity Classes
+
+Student.java
+
+java
+package com.attendance.entity;
+
+import javax.persistence.*;
+
+@Entity
+@Table(name = "students")
+public class Student {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    
+    @Column(name = "student_id", unique = true)
+    private String studentId;
+    
+    private String name;
+    private String password;
+    private String email;
+    
+    // Constructors, getters, setters
+    public Student() {}
+    
+    public Student(String studentId, String name, String password, String email) {
+        this.studentId = studentId;
+        this.name = name;
+        this.password = password;
+        this.email = email;
+    }
+    
+    // Getters and setters
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getStudentId() { return studentId; }
+    public void setStudentId(String studentId) { this.studentId = studentId; }
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public String getPassword() { return password; }
+    public void setPassword(String password) { this.password = password; }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
+}
+
+
+Attendance.java
+
+java
+package com.attendance.entity;
+
+import javax.persistence.*;
+import java.time.LocalDate;
+
+@Entity
+@Table(name = "attendance")
+public class Attendance {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    
+    private String studentId;
+    private String subject;
+    private LocalDate attendanceDate;
+    private String status;
+    
+    // Constructors, getters, setters
+    public Attendance() {}
+    
+    public Attendance(String studentId, String subject, LocalDate attendanceDate, String status) {
+        this.studentId = studentId;
+        this.subject = subject;
+        this.attendanceDate = attendanceDate;
+        this.status = status;
+    }
+    
+    // Getters and setters
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getStudentId() { return studentId; }
+    public void setStudentId(String studentId) { this.studentId = studentId; }
+    public String getSubject() { return subject; }
+    public void setSubject(String subject) { this.subject = subject; }
+    public LocalDate getAttendanceDate() { return attendanceDate; }
+    public void setAttendanceDate(LocalDate attendanceDate) { this.attendanceDate = attendanceDate; }
+    public String getStatus() { return status; }
+    public void setStatus(String status) { this.status = status; }
+}
+
+
+Repository Interfaces
+
+StudentRepository.java
+
+java
+package com.attendance.repository;
+
+import com.attendance.entity.Student;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface StudentRepository extends JpaRepository<Student, Long> {
+    Student findByStudentIdAndPassword(String studentId, String password);
+    Student findByStudentId(String studentId);
+}
+
+
+AttendanceRepository.java
+
+java
+package com.attendance.repository;
+
+import com.attendance.entity.Attendance;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import java.time.LocalDate;
+import java.util.List;
+
+public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
+    List<Attendance> findByStudentIdAndSubjectAndAttendanceDateBetween(
+        String studentId, String subject, LocalDate startDate, LocalDate endDate);
+    
+    List<Attendance> findByAttendanceDate(LocalDate date);
+    
+    @Query("SELECT a FROM Attendance a WHERE a.studentId = ?1 AND a.subject = ?2 AND MONTH(a.attendanceDate) = ?3 AND YEAR(a.attendanceDate) = ?4")
+    List<Attendance> findMonthlyAttendance(String studentId, String subject, int month, int year);
+}
+
+
+Controller Classes
+
+AuthController.java
+
+java
+package com.attendance.controller;
+
+import com.attendance.entity.Student;
+import com.attendance.repository.StudentRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/auth")
+@CrossOrigin(origins = "http://localhost:3000")
+public class AuthController {
+    
+    @Autowired
+    private StudentRepository studentRepository;
+    
+    @PostMapping("/login")
+    public ResponseEntity<?> login(@RequestBody LoginRequest request) {
+        Student student = studentRepository.findByStudentIdAndPassword(
+            request.getStudentId(), request.getPassword());
+        
+        if (student != null) {
+            return ResponseEntity.ok(student);
+        } else {
+            return ResponseEntity.badRequest().body("Invalid credentials");
+        }
+    }
+    
+    public static class LoginRequest {
+        private String studentId;
+        private String password;
+        
+        // Getters and setters
+        public String getStudentId() { return studentId; }
+        public void setStudentId(String studentId) { this.studentId = studentId; }
+        public String getPassword() { return password; }
+        public void setPassword(String password) { this.password = password; }
+    }
+}
+
+
+AttendanceController.java
+
+java
+package com.attendance.controller;
+
+import com.attendance.entity.Attendance;
+import com.attendance.repository.AttendanceRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/attendance")
+@CrossOrigin(origins = "http://localhost:3000")
+public class AttendanceController {
+    
+    @Autowired
+    private AttendanceRepository attendanceRepository;
+    
+    private final String[] SUBJECTS = {"Mathematics", "Physics", "Chemistry", "Biology"};
+    
+    @PostMapping("/update")
+    public ResponseEntity<?> updateAttendance(@RequestBody AttendanceRequest request) {
+        try {
+            Attendance attendance = new Attendance(
+                request.getStudentId(),
+                request.getSubject(),
+                request.getDate(),
+                request.getStatus()
+            );
+            attendanceRepository.save(attendance);
+            return ResponseEntity.ok("Attendance updated successfully");
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body("Error updating attendance");
+        }
+    }
+    
+    @GetMapping("/monthly-report")
+    public ResponseEntity<?> getMonthlyReport(
+            @RequestParam String studentId,
+            @RequestParam int month,
+            @RequestParam int year) {
+        
+        Map<String, Object> report = new HashMap<>();
+        
+        for (String subject : SUBJECTS) {
+            List<Attendance> monthlyAttendance = attendanceRepository
+                .findMonthlyAttendance(studentId, subject, month, year);
+            
+            long presentDays = monthlyAttendance.stream()
+                .filter(a -> "Present".equals(a.getStatus()))
+                .count();
+            
+            double percentage = monthlyAttendance.isEmpty() ? 0 : 
+                (presentDays * 100.0) / monthlyAttendance.size();
+            
+            report.put(subject, Map.of(
+                "totalClasses", monthlyAttendance.size(),
+                "present", presentDays,
+                "percentage", Math.round(percentage * 100.0) / 100.0
+            ));
+        }
+        
+        return ResponseEntity.ok(report);
+    }
+    
+    @GetMapping("/daily")
+    public ResponseEntity<?> getDailyAttendance(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        List<Attendance> dailyAttendance = attendanceRepository.findByAttendanceDate(date);
+        return ResponseEntity.ok(dailyAttendance);
+    }
+    
+    public static class AttendanceRequest {
+        private String studentId;
+        private String subject;
+        private LocalDate date;
+        private String status;
+        
+        // Getters and setters
+        public String getStudentId() { return studentId; }
+        public void setStudentId(String studentId) { this.studentId = studentId; }
+        public String getSubject() { return subject; }
+        public void setSubject(String subject) { this.subject = subject; }
+        public LocalDate getDate() { return date; }
+        public void setDate(LocalDate date) { this.date = date; }
+        public String getStatus() { return status; }
+        public void setStatus(String status) { this.status = status; }
+    }
+}
+
+
+Main Application Class
+
+java
+package com.attendance;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class AttendanceApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(AttendanceApplication.class, args);
+    }
+}
+
+
+3. React Frontend
+
+package.json
+
+json
+{
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-scripts": "5.0.1",
+    "axios": "^1.5.0"
+  }
+}
+
+
+App.js
+
+javascript
+import React, { useState } from 'react';
+import axios from 'axios';
+import StudentLogin from './components/StudentLogin';
+import FacultyDashboard from './components/FacultyDashboard';
+import StudentReport from './components/StudentReport';
+import './App.css';
+
+const BASE_URL = 'http://localhost:8080/api';
+
+function App() {
+  const [currentView, setCurrentView] = useState('login');
+  const [student, setStudent] = useState(null);
+
+  return (
+    <div className="App">
+      <nav className="navbar">
+        <button onClick={() => setCurrentView('login')}>Student Login</button>
+        <button onClick={() => setCurrentView('faculty')}>Faculty Dashboard</button>
+        {student && (
+          <button onClick={() => setCurrentView('report')}>My Report</button>
+        )}
+      </nav>
+
+      {currentView === 'login' && (
+        <StudentLogin 
+          onLogin={setStudent} 
+          onViewChange={setCurrentView} 
+        />
+      )}
+      
+      {currentView === 'faculty' && <FacultyDashboard />}
+      
+      {currentView === 'report' && student && (
+        <StudentReport student={student} />
+      )}
+    </div>
+  );
+}
+
+export default App;
+
+
+components/StudentLogin.js
+
+javascript
+import React, { useState } from 'react';
+import axios from 'axios';
+
+const StudentLogin = ({ onLogin, onViewChange }) => {
+  const [credentials, setCredentials] = useState({
+    studentId: '',
+    password: ''
+  });
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    try {
+      const response = await axios.post('http://localhost:8080/api/auth/login', credentials);
+      onLogin(response.data);
+      onViewChange('report');
+    } catch (error) {
+      alert('Login failed!');
+    }
+  };
+
+  return (
+    <div className="login-container">
+      <h2>Student Login</h2>
+      <form onSubmit={handleLogin}>
+        <input
+          type="text"
+          placeholder="Student ID"
+          value={credentials.studentId}
+          onChange={(e) => setCredentials({...credentials, studentId: e.target.value})}
+          required
+        />
+        <input
+          type="password"
+          placeholder="Password"
+          value={credentials.password}
+          onChange={(e) => setCredentials({...credentials, password: e.target.value})}
+          required
+        />
+        <button type="submit">Login</button>
+      </form>
+      <p>Try: S001 / password123</p>
+    </div>
+  );
+};
+
+export default StudentLogin;
+
+
+components/FacultyDashboard.js
+
+javascript
+import React, { useState } from 'react';
+import axios from 'axios';
+
+const FacultyDashboard = () => {
+  const [attendance, setAttendance] = useState({
+    studentId: '',
+    subject: 'Mathematics',
+    date: new Date().toISOString().split('T')[0],
+    status: 'Present'
+  });
+
+  const [dailyView, setDailyView] = useState(new Date().toISOString().split('T')[0]);
+  const [dailyAttendance, setDailyAttendance] = useState([]);
+
+  const subjects = ['Mathematics', 'Physics', 'Chemistry', 'Biology'];
+
+  const handleUpdate = async (e) => {
+    e.preventDefault();
+    try {
+      await axios.post('http://localhost:8080/api/attendance/update', {
+        ...attendance,
+        date: attendance.date
+      });
+      alert('Attendance updated successfully!');
+      setAttendance({...attendance, studentId: ''});
+    } catch (error) {
+      alert('Error updating attendance!');
+    }
+  };
+
+  const fetchDailyAttendance = async () => {
+    try {
+      const response = await axios.get(`http://localhost:8080/api/attendance/daily?date=${dailyView}`);
+      setDailyAttendance(response.data);
+    } catch (error) {
+      console.error('Error fetching daily attendance');
+    }
+  };
+
+  return (
+    <div className="faculty-dashboard">
+      <h2>Faculty Dashboard</h2>
+      
+      <div className="update-attendance">
+        <h3>Update Attendance</h3>
+        <form onSubmit={handleUpdate}>
+          <input
+            type="text"
+            placeholder="Student ID"
+            value={attendance.studentId}
+            onChange={(e) => setAttendance({...attendance, studentId: e.target.value})}
+            required
+          />
+          <select
+            value={attendance.subject}
+            onChange={(e) => setAttendance({...attendance, subject: e.target.value})}
+          >
+            {subjects.map(subject => (
+              <option key={subject} value={subject}>{subject}</option>
+            ))}
+          </select>
+          <input
+            type="date"
+            value={attendance.date}
+            onChange={(e) => setAttendance({...attendance, date: e.target.value})}
+            required
+          />
+          <select
+            value={attendance.status}
+            onChange={(e) => setAttendance({...attendance, status: e.target.value})}
+          >
+            <option value="Present">Present</option>
+            <option value="Absent">Absent</option>
+          </select>
+          <button type="submit">Update Attendance</button>
+        </form>
+      </div>
+
+      <div className="daily-view">
+        <h3>Daily Attendance View</h3>
+        <input
+          type="date"
+          value={dailyView}
+          onChange={(e) => setDailyView(e.target.value)}
+        />
+        <button onClick={fetchDailyAttendance}>Load Attendance</button>
+        
+        <table>
+          <thead>
+            <tr>
+              <th>Student ID</th>
+              <th>Subject</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {dailyAttendance.map(record => (
+              <tr key={record.id}>
+                <td>{record.studentId}</td>
+                <td>{record.subject}</td>
+                <td>{record.status}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
+
+export default FacultyDashboard;
+
+
+components/StudentReport.js
+
+javascript
+import React, { useState, useEffect } from 'react';
+import axios from 'axios';
+
+const StudentReport = ({ student }) => {
+  const [report, setReport] = useState(null);
+  const [month, setMonth] = useState(new Date().getMonth() + 1);
+  const [year, setYear] = useState(new Date().getFullYear());
+
+  const fetchReport = async () => {
+    try {
+      const response = await axios.get(
+        `http://localhost:8080/api/attendance/monthly-report?studentId=${student.studentId}&month=${month}&year=${year}`
+      );
+      setReport(response.data);
+    } catch (error) {
+      console.error('Error fetching report');
+    }
+  };
+
+  useEffect(() => {
+    fetchReport();
+  }, [month, year, student]);
+
+  if (!report) return <div>Loading...</div>;
+
+  return (
+    <div className="student-report">
+      <h2>Monthly Attendance Report - {student.name}</h2>
+      
+      <div className="filters">
+        <select value={month} onChange={(e) => setMonth(e.target.value)}>
+          {[1,2,3,4,5,6,7,8,9,10,11,12].map(m => (
+            <option key={m} value={m}>{m}</option>
+          ))}
+        </select>
+        <input
+          type="number"
+          value={year}
+          onChange={(e) => setYear(e.target.value)}
+          min="2020"
+          max="2030"
+        />
+      </div>
+
+      <table className="report-table">
+        <thead>
+          <tr>
+            <th>Subject</th>
+            <th>Total Classes</th>
+            <th>Present</th>
+            <th>Percentage</th>
+          </tr>
+        </thead>
+        <tbody>
+          {Object.entries(report).map(([subject, data]) => (
+            <tr key={subject}>
+              <td>{subject}</td>
+              <td>{data.totalClasses}</td>
+              <td>{data.present}</td>
+              <td className={data.percentage < 75 ? 'low-attendance' : ''}>
+                {data.percentage}%
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+};
+
+export default StudentReport;
+
+
+App.css
+
+css
+.App {
+  font-family: Arial, sans-serif;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+.navbar {
+  margin-bottom: 30px;
+  padding: 10px;
+  background-color: #f5f5f5;
+  border-radius: 5px;
+}
+
+.navbar button {
+  margin: 0 10px;
+  padding: 10px 20px;
+  border: none;
+  background-color: #007bff;
+  color: white;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.navbar button:hover {
+  background-color: #0056b3;
+}
+
+.login-container, .faculty-dashboard, .student-report {
+  background: white;
+  padding: 30px;
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  max-width: 400px;
+}
+
+input, select {
+  padding: 10px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+}
+
+button {
+  padding: 12px;
+  background-color: #28a745;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+button:hover {
+  background-color: #218838;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 20px;
+}
+
+th, td {
+  border: 1px solid #ddd;
+  padding: 12px;
+  text-align: left;
+}
+
+th {
+  background-color: #f8f9fa;
+}
+
+.low-attendance {
+  color: #dc3545;
+  font-weight: bold;
+}
+
+.faculty-dashboard > div {
+  margin-bottom: 30px;
+}
+
+.filters {
+  margin: 20px 0;
+  display: flex;
+  gap: 10px;
+}
+
+
+4. Setup and Run Instructions
+
+Backend Setup:
+
+1. Create MySQL database using the provided SQL script
+2. Update application.properties with your database credentials
+3. Run the Spring Boot application:
+
+bash
+mvn spring-boot:run
+
+
+Frontend Setup:
+
+1. Create a new React app:
+
+bash
+npx create-react-app attendance-frontend
+cd attendance-frontend
+
+
+1. Replace the generated files with the code above
+2. Install axios:
+
+bash
+npm install axios
+
+
+1. Start the React app:
+
+bash
+npm start
+
+
+Access the Application:
+
+· Frontend: http://localhost:3000
+· Backend API: http://localhost:8080
+
+Features Included:
+
+· ✅ Student login system
+· ✅ Faculty dashboard for updating attendance
+· ✅ Four subjects (Mathematics, Physics, Chemistry, Biology)
+· ✅ Daily attendance tracking
+· ✅ Monthly report generation with percentages
+· ✅ Responsive design
+· ✅ Spring Boot backend with MySQL
+· ✅ React frontend
+
+This is a minimal but functional implementation that you can extend with additional features like authentication, role-based access, and more sophisticated UI components.
